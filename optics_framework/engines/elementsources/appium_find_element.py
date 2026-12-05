@@ -68,6 +68,7 @@ class AppiumFindElement(ElementSourceInterface):
             self.root = self.tree.getroot()
         else:
             self.root = None
+        page_source = utils.masked_source(self.tree, page_source)
         return str(page_source), str(timestamp)
 
     def get_interactive_elements(self, filter_config: Optional[List[str]] = None) -> List[Any]:

@@ -70,6 +70,7 @@ class AppiumPageSource(ElementSourceInterface):
             self.root = self.tree.getroot()
         else:
             self.root = None
+        page_source = utils.masked_source(self.tree, page_source)
         internal_logger.debug('Page source fetched at: %s', time_stamp)
         return str(page_source), str(time_stamp)
 

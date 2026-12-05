@@ -680,6 +680,71 @@ def _capture_file_path(name: str, output_dir: str, extension: str, time_stamp=No
     return os.path.join(output_dir, f"{file_stamp}-{name}.{extension}")
 
 
+# A framework that writes the typed value back to the attribute (React does for a controlled input) puts the
+# password in the HTML, so every web source reads a page through masked_page.
+_FILLED_PASSWORDS = "//input[translate(@type, 'PASWORD', 'pasword') = 'password'][@value != '']"
+MASKED_VALUE = "****"
+
+# The node an accessibility tree uses for a secure field, and the attribute it keeps the typed characters in.
+# local-name() so a web context's XHTML matches whether or not the DOM carries the xhtml namespace, and so an
+# iOS node matches under either spelling of the tree. Android marks the field instead of naming it.
+_SECURE_FIELDS: Tuple[Tuple[str, str], ...] = (
+    ("//*[local-name() = 'input'][translate(@type, 'PASWORD', 'pasword') = 'password'][@value != '']", "value"),
+    ("//*[@password = 'true'][@text != '']", "text"),
+    ("//*[local-name() = 'XCUIElementTypeSecureTextField'][@value != '']", "value"),
+)
+
+
+def masked_page(html: str) -> Tuple[Any, str]:
+    """``html`` parsed and as text, with the value of each filled password field replaced by ``****``.
+
+    A page that holds the word "password" anywhere is returned as the masked tree's HTML, never as it came: lxml
+    drops what is nested 255 levels deep, so a field it did not keep would otherwise come back with its value.
+    """
+    from lxml import etree  # type: ignore[import-untyped]
+
+    tree = etree.HTML(html.encode("utf-8"), parser=etree.HTMLParser(encoding="utf-8"))
+    if tree is None:
+        return tree, html
+    fields = tree.xpath(_FILLED_PASSWORDS)
+    for field in fields:
+        field.set("value", MASKED_VALUE)
+    if not fields and "password" not in html.casefold():
+        return tree, html
+    return tree, etree.tostring(tree.getroottree(), method="html", encoding="unicode")
+
+
+def mask_secure_fields(tree: Any) -> bool:
+    """Write ``****`` over the typed characters of every secure field of a parsed UI tree, in place.
+
+    Returns whether any field was masked. Covers a web context's ``<input type="password">``, Android's
+    ``password="true"`` node and iOS's ``XCUIElementTypeSecureTextField``, so one pass serves a native screen
+    and the DOM an Appium web context reads through the same reader.
+    """
+    masked = False
+    for query, attribute in _SECURE_FIELDS:
+        for node in tree.xpath(query):
+            node.set(attribute, MASKED_VALUE)
+            masked = True
+    return masked
+
+
+def masked_source(tree: Any, page_source: str) -> str:
+    """``page_source`` with every secure field masked, and byte-identical to what the device sent when it holds none.
+
+    Takes the tree the caller already parsed, so the reader's own ``self.tree`` is masked too and the element rows
+    built from it carry no password either. Unlike :func:`masked_page` this re-serializes only when a field was
+    actually masked, because lxml's XML parser refuses a document nested past 255 levels outright instead of
+    dropping the nodes below it: a secure field cannot survive an XML parse unseen the way the HTML parser lets
+    one through, so there is nothing to defend against by returning the tree unconditionally.
+    """
+    from lxml import etree  # type: ignore[import-untyped]
+
+    if tree is None or not mask_secure_fields(tree):
+        return page_source
+    return etree.tostring(tree, encoding="unicode")
+
+
 def is_html_source(page_source: str) -> bool:
     return page_source.lstrip().lower().startswith(("<html", "<!doctype"))
 

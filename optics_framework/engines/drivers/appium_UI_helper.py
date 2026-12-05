@@ -110,6 +110,7 @@ class UIHelper:
         page_source = self.driver.driver.page_source
         self.tree = etree.ElementTree(etree.fromstring(page_source.encode("utf-8")))
         self.root = self.tree.getroot()
+        page_source = utils.masked_source(self.tree, page_source)
         internal_logger.debug(f"Page source fetched at: {time_stamp}")
         return page_source, time_stamp
 
